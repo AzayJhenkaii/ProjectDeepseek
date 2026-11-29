@@ -1,6 +1,6 @@
 # Project Deepseek
 
-Android 多模型 AI 客户端（Kotlin + Compose + Material You），当前 **0.9.3Beta**。
+Android 多模型 AI 客户端（Kotlin + Compose + Material You），当前 **0.9.3.1Beta**。
 
 > 非官方应用，与 DeepSeek / 智谱 / 魔搭官方无关。
 
@@ -10,16 +10,52 @@ Android 多模型 AI 客户端（Kotlin + Compose + Material You），当前 **0
 
 | 文件 | 说明 |
 | --- | --- |
-| `ProjectDeepseek-0.9.3Beta.apk` | 已签名 release APK |
+| `ProjectDeepseek-0.9.3.1Beta.apk` | 已签名 release APK |
 | `DeepSeekClient/` | 完整 Gradle 工程 |
 
-- 包名 `com.material.deepseek`，versionCode 17，versionName `0.9.3Beta`
+- 包名 `com.material.deepseek`，versionCode 18，versionName `0.9.3.1Beta`
 - minSdk 26 / compileSdk & targetSdk 35
-- SHA-256：`8F7DDA6B3B559BB4323D5206E5B31850653D15AB7CEB37522767218B3A2713D4`（12.2 MB）
+- SHA-256：`31511CD4A0FBD29BAC9D7D1C7243B3A2D6FC12A40F137DACC4E1F60B083F43D2`（12.2 MB）
 
 ---
 
-## 0.9.3Beta：联网搜索结果相关性修复（建议直接升级）
+## 0.9.3.1Beta：内置浏览器与联网可靠性修复
+
+### 内置浏览器白屏
+
+- 旧实现把自定义 Chrome 131 UA 强塞给系统 WebView 124；部分站点会返回与内核不匹配的脚本，长时间白屏
+- `onCreateWindow` 把 `WebViewTransport` 指回当前 WebView，`target=_blank` 链接可能打开空白窗口
+- 只有 JS/加载进度，没有 HTTP/SSL/超时错误出口，用户只能看到空白页
+- 修复：
+  - 使用系统 WebView 的真实 UA（去掉 `wv` 标记）
+  - 关闭多窗口，`target=_blank` 留在当前 WebView
+  - 增加 `onReceivedHttpError` / `onReceivedSslError` 错误页
+  - 30 秒加载超时；加载中显示「正在加载页面…」
+  - 顶栏和错误页都提供「用系统浏览器打开」备用入口
+
+### 联网搜索偶发无结果
+
+- **健康检查被当成硬门槛**：`providerHealth == false` 时直接 `return`，一次 `/models` 探测超时会让 DeepSeek 等模型 30 秒内连搜索都不执行
+  - 已改为仅作 UI 提示，不再阻断发送
+- 搜索请求不区分已发图片：带图消息会跳过联网
+  - 已改为带图也可以先联网检索文本
+- 360 桌面页被风控时没有二次机会
+  - 增加 360 移动页重试
+- 同一问题连续重发会反复打搜索引擎
+  - 增加 5 分钟内存缓存
+- 系统提示词和联网上下文拆成两条 system，部分兼容端点只读第一条
+  - 现在合并为一条 system 消息
+
+### 验证
+
+- 0.9.3.1Beta release APK 安装后版本为 versionCode 18
+- 内置浏览器实测打开 `deepseek-v4.ai`、`news.aibase.com` 均可加载；慢页面有加载提示，超过 30 秒会显示错误和外部打开按钮（`art/release-browser2.png`）
+- 联网搜索沿用 0.9.3 的 360 链路验证：`latest AI news` 返回 AIBase/AI News/AICOPSE/FireNews 等相关来源，并显示「联网来源」
+- 搜索结果缓存、360 移动页重试、DeepSeek 健康检查阻断移除均已编译进 release
+
+---
+
+## 0.9.3Beta：联网搜索结果相关性修复（已被 0.9.3.1 取代）
 
 ### 问题原因
 
@@ -165,8 +201,8 @@ Android 多模型 AI 客户端（Kotlin + Compose + Material You），当前 **0
 - **WorkManager**：`dumpsys jobscheduler` 已注册 `MagicubeReminderWorker`，每天 00:05 检查
 - **关于页**：完整页面、GitHub/Releases/Issues 入口（`art/106-about.png`）
 - **说明换行**：`art/107-chat-disclaimer.png`
-- **联网搜索（0.9.3）**：0.9.3Beta release APK 内实测 `latest AI news` 由 360 返回 HTTP 200、解析 6 条、相关性 1.00，前 5 条来源全部为 AI 新闻站点（`art/release-360.png`）；Debug 包 + 魔搭 Qwen3.8-27B 真实模型逐条引用来源（`art/dbg-search-answer-v2.png`、`art/dbg-search-deepseek2.png`）
-- **本次修订**：搜索源改为 360 → 百度 → Bing，并增加英文实质词/中文单字相关性检查，避免“只命中第一个词”的 Bing 结果进入上下文；已通过 `:app:assembleRelease`，APK 为 versionCode 17
+- **联网搜索（0.9.3.1）**：360 链路和 `latest AI news` 来源验证沿用 0.9.3（`art/release-360.png`）；本轮增加缓存、360 移动页重试、移除 Provider 健康检查阻断
+- **本次修订**：内置浏览器改用系统 WebView 真实 UA、修复 target=_blank 空白弹窗、增加 HTTP/SSL/超时错误页与外部浏览器出口；已通过 `:app:assembleRelease`，APK 为 versionCode 18
 - 魔粒领取依赖非公开登录副作用，可能被平台调整或风控；不承诺长期可用
 - 视频生成仍为占位；GLM Coding Plan 未开通时显示「未开通 / 免费模型可用」
 
