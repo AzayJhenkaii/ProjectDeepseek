@@ -1,6 +1,6 @@
 # Project Deepseek
 
-Android 多模型 AI 客户端（Kotlin + Compose + Material You），当前 **0.9.1Beta**。
+Android 多模型 AI 客户端（Kotlin + Compose + Material You），当前 **0.9.3Beta**。
 
 > 非官方应用，与 DeepSeek / 智谱 / 魔搭官方无关。
 
@@ -10,25 +10,80 @@ Android 多模型 AI 客户端（Kotlin + Compose + Material You），当前 **0
 
 | 文件 | 说明 |
 | --- | --- |
-| `ProjectDeepseek-0.9.1Beta.apk` | 已签名 release APK |
+| `ProjectDeepseek-0.9.3Beta.apk` | 已签名 release APK |
 | `DeepSeekClient/` | 完整 Gradle 工程 |
 
-- 包名 `com.material.deepseek`，versionCode 15，versionName `0.9.1Beta`
+- 包名 `com.material.deepseek`，versionCode 17，versionName `0.9.3Beta`
 - minSdk 26 / compileSdk & targetSdk 35
-- SHA-256：`6C0D588AF6A8D3914AF7978B62F038BF08FA1FD3DDBC1882A3459AEB163A7A14`（12.2 MB）
+- SHA-256：`8F7DDA6B3B559BB4323D5206E5B31850653D15AB7CEB37522767218B3A2713D4`（12.2 MB）
 
 ---
 
-## 0.9.1Beta：免费联网搜索
+## 0.9.3Beta：联网搜索结果相关性修复（建议直接升级）
+
+### 问题原因
+
+0.9.2Beta 修好了“解析不到结果”，但又暴露了第二个问题：**Bing 中国站对多词查询会退化成只按第一个词召回**。
+
+- `latest AI news` → 返回的全是 `latest` 的词典释义
+- `artificial intelligence news` → 返回的全是 `artificial` 的词典释义
+- `2026年 AI 最新进展` → 返回的全是 `2026年` 日历
+- `DeepSeek V4 release date` → 只返回 DeepSeek 官网/百科
+
+也就是说，0.9.2 抓到的结果确实“有内容”，但和整句问题不匹配。
+
+### 修复内容
+
+- 搜索源改为 **360 首选 → 百度备用 → Bing 最后兜底**
+- 360 结果直接取 `data-mdurl` 真实地址，并过滤 360 翻译/聚合/视频/文库等站内卡片
+- 百度结果会把 `/link?url=...` 展开成真实目标地址；触发百度安全验证时自动回退
+- 增加**查询词覆盖检查**：
+  - 英文按单词检查，并单独检查去掉 latest/news/today 后的实质词，避免“只命中 latest”也被当成相关
+  - 中文按单字覆盖，兼容用户不加空格输入（如“人工智能最新消息”）
+- Bing 仅作为最后兜底，且必须通过上述相关性检查，不再允许词典/日历结果直接进入上下文
+
+### 验证
+
+- **0.9.3Beta release APK**（versionCode 17）：模拟器内查询 `latest AI news`，360 返回 HTTP 200、解析 6 条，相关性 `1.00`，取前 5 条；来源为 AIBase / AI News / AICOPSE / FireNews / AICodeNews，全部与查询匹配（`art/release-360.png`）
+- 本地 mock 模型确认收到联网 system 上下文，并返回第一条来源
+- **Debug 包 + 魔搭 Qwen3.8-27B 真实模型**：`latest AI news` 回答逐条引用 AIBase、AI News、AICOPSE、FireNews（`art/dbg-search-answer-v2.png`）；`DeepSeek V4 release date` 返回 DeepSeek V4 发布状态/新闻来源（`art/dbg-search-deepseek2.png`）
+- 中文查询“人工智能最新消息”“今天 AI 新闻”“特斯拉 最新消息”“2026年 AI 最新进展”在 360 结果页上的字符覆盖抽样为 `1.00`
+
+---
+
+## 0.9.2Beta：联网搜索解析修复（已被 0.9.3 取代）
+
+### 问题原因
+
+0.9.1Beta 只解析 Bing 桌面版结果的 `h2 a`。Bing 对移动 UA 返回的 `li.b_algo` 中，`<h2>` 本身不包含 `<a>`（整条结果被外层 `<a>` 包裹），因此页面虽然 HTTP 200，解析结果却是 **0 条**；上层又把这种情况静默降级为离线回答，最终表现就是“开了联网也完全没用”。
+
+### 修复内容
+
+- 同时兼容桌面版和移动版结果结构：标题取 `h2`，链接依次尝试 `h2 a` → `h2` 外层 `a` → 结果块内 `a`
+- 增加 Bing RSS 搜索回退通道；HTML 结构再变化时仍能返回结果
+- 搜索词压缩为一行、最多 200 字符，避免长消息触发 414
+- 搜索失败或结果为空时在聊天页显示真实原因（此前提示会被 `startStream` 清空）
+- 来源标题做二次反转义，修复 `&amp;` 直接显示在来源列表里的问题
+- 仍为免费方案：无需搜索 API Key，结果取前 5 条注入模型并展示「联网来源」
+
+### 验证
+
+- **0.9.2Beta release APK**（versionCode 16）：Android 模拟器内请求 Bing 中国站 HTML 返回 HTTP 200、`b_algo=10`，取前 5 条注入；本地 mock 模型确认收到联网 system 上下文并返回第一条来源，聊天页显示 5 条「联网来源」（`art/release-e2e2.png`）
+- **Debug 包 + 魔搭 Qwen3.8-27B 真实模型**：搜索后模型基于结果作答并展示来源（`art/111-web-search-fixed.png`）
+- 查询 `AI news` 时来源标题中的 `&` 已正确显示，见 `art/release-e2e-ai.png`
+
+---
+
+## 0.9.1Beta：免费联网搜索（历史版本，已被后续版本取代）
 
 - 输入框上方新增「联网」Chip；开启后发送前会先用 **Bing 中国站** 检索实时结果
-- 搜索实现：请求 `https://cn.bing.com/search`，用 Jsoup 解析 `li.b_algo` 的标题/链接/摘要，**无需 API Key、无需付费**
+- 搜索实现：请求 `https://cn.bing.com/search`，用 Jsoup 解析 `li.b_algo` 的标题/链接/摘要，**无需 API Key、无需付费**；当时只解析 `h2 a`，Bing 移动版页面会得到 0 条结果，该缺陷已由 0.9.2 修复
 - 结果以 system 上下文注入模型（最多 5 条），要求模型优先依据结果并给出来源 URL
 - 助手消息下方显示「联网来源」列表，点击用应用内浏览器打开
 - 设置 → 生成参数中可开关「联网搜索」
-- 失败时自动降级为离线回答，并在聊天页提示
+- 失败时尝试降级为离线回答；但旧版提示会被流式开始清空，0.9.2 已改为可见提示
 
-> Bing HTML 结构可能变化，属于免费抓取方案；若失效请反馈，可切换到备用搜索源。
+> Bing HTML 结构可能变化，属于免费抓取方案；0.9.2 已增加 RSS 回退通道。
 
 ---
 
@@ -110,8 +165,8 @@ Android 多模型 AI 客户端（Kotlin + Compose + Material You），当前 **0
 - **WorkManager**：`dumpsys jobscheduler` 已注册 `MagicubeReminderWorker`，每天 00:05 检查
 - **关于页**：完整页面、GitHub/Releases/Issues 入口（`art/106-about.png`）
 - **说明换行**：`art/107-chat-disclaimer.png`
-- **联网搜索**：用真实查询抓取 Bing 中国站页面，解析出标题/链接/摘要（测试查询返回 3 条有效结果）；App 内「联网」Chip 开启后注入 5 条上下文并展示「联网来源」
-- **本次修订**：模型/思考合并选择器、模型 Chip 首次对话同步、圆环仪表盘、免费联网搜索已通过 `:app:assembleRelease`，APK 为 versionCode 15
+- **联网搜索（0.9.3）**：0.9.3Beta release APK 内实测 `latest AI news` 由 360 返回 HTTP 200、解析 6 条、相关性 1.00，前 5 条来源全部为 AI 新闻站点（`art/release-360.png`）；Debug 包 + 魔搭 Qwen3.8-27B 真实模型逐条引用来源（`art/dbg-search-answer-v2.png`、`art/dbg-search-deepseek2.png`）
+- **本次修订**：搜索源改为 360 → 百度 → Bing，并增加英文实质词/中文单字相关性检查，避免“只命中第一个词”的 Bing 结果进入上下文；已通过 `:app:assembleRelease`，APK 为 versionCode 17
 - 魔粒领取依赖非公开登录副作用，可能被平台调整或风控；不承诺长期可用
 - 视频生成仍为占位；GLM Coding Plan 未开通时显示「未开通 / 免费模型可用」
 
